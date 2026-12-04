@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { expect } from "chai";
 import path from "path";
-import { stub } from "sinon";
+import { SinonStub, stub } from "sinon";
 import * as basicCompilation from "../../../src/frameworks/shared/buildBasicCompilation";
 import { FoundryProject } from "../../../src/frameworks/Foundry/FoundryProject";
 import { ServerState } from "../../../src/types";
+import * as operatingSystem from "../../../src/utils/operatingSystem";
 import { toUnixStyle } from "../../../src/utils";
 
 describe("FoundryProject", function () {
@@ -65,6 +66,58 @@ describe("FoundryProject", function () {
         toUnixStyle(path.join(project.basePath, "lib", "C.sol"))
       );
       expect(illegalImport).to.eq(undefined);
+    });
+  });
+
+  describe("fileBelongs", function () {
+    let runCmdStub: SinonStub;
+
+    function stubForge(config: object) {
+      runCmdStub = stub(operatingSystem, "runCmd").callsFake(async (cmd) => {
+        if (cmd.endsWith("config --json")) {
+          return JSON.stringify(config);
+        }
+        return "";
+      });
+    }
+
+    afterEach(() => {
+      runCmdStub.restore();
+    });
+
+    it("claims files under the configured libs", async () => {
+      stubForge({
+        src: "src",
+        test: "test",
+        script: "script",
+        libs: ["dependencies"],
+      });
+      await project.initialize();
+
+      const dependencyFile = path.join(
+        project.basePath,
+        "dependencies",
+        "pkg-1.0.0",
+        "A.sol"
+      );
+      expect(await project.fileBelongs(dependencyFile)).to.deep.eq({
+        belongs: true,
+        isLocal: false,
+      });
+      expect(
+        (await project.fileBelongs(path.join(project.basePath, "lib", "C.sol")))
+          .belongs
+      ).to.eq(false);
+    });
+
+    it("falls back to lib when libs is not set", async () => {
+      stubForge({ src: "src", test: "test", script: "script" });
+      await project.initialize();
+
+      expect(
+        (await project.fileBelongs(path.join(project.basePath, "lib", "C.sol")))
+          .belongs
+      ).to.eq(true);
     });
   });
 
